@@ -376,15 +376,23 @@ class RegularBook(val data: EpubBook) : AbstractBook() {
                     TOCReference(res.title ?: "Chapter ${index + 1}", res)
                 }
         } else {
+            val titleCounts = mutableMapOf<String, Int>()
             buildList {
                 val firstSpineIdx = getSpineIndex(distinctTOC.firstOrNull()?.resource)
-                //Some EPUBs, such as light novel EPUBs, have introductory images that aren't included in the TOC
+                // Some EPUBs, such as light novel EPUBs, have introductory images that aren't included in the TOC
                 if (firstSpineIdx > 0) {
                     data.spine.getResource(0)?.let { firstSpineRes ->
                         add(TOCReference(data.title ?: "Cover", firstSpineRes))
                     }
                 }
                 addAll(distinctTOC)
+            }.map { ref -> // Make each chapter title unique
+                val rawTitle = ref.title ?: "Chapter"
+                val count = (titleCounts[rawTitle] ?: 0) + 1
+                titleCounts[rawTitle] = count
+                if (count > 1) TOCReference(rawTitle + "\u200B".repeat(count), ref.resource, ref.fragmentId, ref.children)
+                else ref
+
             }
         }
     }
@@ -1735,7 +1743,7 @@ class ReadActivityViewModel : ViewModel() {
         }
     }
 
-    private fun setScrollKeys(scrollIndex: ScrollIndex) {
+    private fun setScrollKeys(scrollIndex: ScrollIndex) = viewModelScope.launch(Dispatchers.IO) {
         setKey(
             EPUB_CURRENT_POSITION_READ_AT,
             "${book.title()}/${scrollIndex.index}",
