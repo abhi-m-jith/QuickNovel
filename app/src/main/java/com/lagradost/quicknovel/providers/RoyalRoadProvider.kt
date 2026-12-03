@@ -397,7 +397,7 @@ object RoyalRoadProvider : MainAPI() {
 
     fun newSearchResponse(similar: Similar) =
         newSearchResponse(name = similar.title, url = "$mainUrl/fiction/${similar.id}/") {
-            posterUrl = similar.cover
+            posterUrl = similar.cover ?:"https://www.royalroad.com/dist/img/nocover-new-min.png"
             slopStatus = getSlopStatus(similar.tags)
             tags = similar.tags.filter { it.type == "Tag" }.map { it.name }
             contentWarnings = similar.tags.filter { it.type == "Warning" }.map { it.name }
@@ -511,7 +511,7 @@ object RoyalRoadProvider : MainAPI() {
                     dateOfRelease = chapter.published
                 }
             }) {
-            posterUrl = data.cover
+            posterUrl = data.cover ?:"https://www.royalroad.com/dist/img/nocover-new-min.png"
             setStatus(data.status)
             slopStatus = getSlopStatus(data.tags)
             synopsis = data.description

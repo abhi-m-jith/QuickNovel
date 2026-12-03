@@ -34,6 +34,7 @@ import com.lagradost.quicknovel.providers.LuxonScansProvider
 import com.lagradost.quicknovel.providers.MeioNovelProvider
 import com.lagradost.quicknovel.providers.MtlNovelProvider
 import com.lagradost.quicknovel.providers.MtlbooksProvider
+import com.lagradost.quicknovel.providers.MvlEmpyrProvider
 import com.lagradost.quicknovel.providers.NoBadNovelProvider
 import com.lagradost.quicknovel.providers.NovLoveProvider
 import com.lagradost.quicknovel.providers.NovelBinProvider
@@ -151,6 +152,7 @@ class Apis {
             WuxiaWorldProvider,
             WebnovelFanficProvider,
             MtlbooksProvider,
+            MvlEmpyrProvider,
             //WuxiaWorldOnlineProvider(), // Site does not work
             //WuxiaWorldSiteProvider(),
         ).sortedBy { it.name }

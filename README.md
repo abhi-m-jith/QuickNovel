@@ -56,6 +56,7 @@ Adfree FOSS Android app for downloading novels. It also functions as an Epub rea
 - https://www.wuxiabox.com
 - https://www.fanmtl.com
 - https://mtlbooks.com
+- https://www.mvlempyr.com
 
 **Screenshoots:**
 

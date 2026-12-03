@@ -345,6 +345,13 @@ data class ImmutableSearchResponse(
                     .build()
             }
         } else {
+            if (posterUrl.isNullOrBlank() && !isImported) {
+                android.util.Log.e(
+                    "ImageRequest",
+                    "Null posterUrl | name=$name | apiName=$apiName | isImported=$isImported | url=$url",
+                    Throwable("Stack trace")
+                )
+            }
             ImageRequest.Builder(context)
                 .data(posterUrl).error(R.drawable.error_poster)
                 .httpHeaders(NetworkHeaders.Builder().also { headerBuilder ->

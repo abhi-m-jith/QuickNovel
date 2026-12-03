@@ -377,7 +377,7 @@ open class NovelFireAPI : MainAPI() {
 
         for (element in novels) {
             val a = element.selectFirst("a") ?: continue
-            val title = a.attr("title").trim()
+            val title = a.attr("title").trim().ifBlank {a.selectFirst(".novel-title")?.text()?.trim().orEmpty()}// Novel Phoenix uses novel-title for search
             val novelUrl = a.attr("href")
             val coverUrl = fixUrlNull(a.selectFirst("img")?.attr("src"))
 
