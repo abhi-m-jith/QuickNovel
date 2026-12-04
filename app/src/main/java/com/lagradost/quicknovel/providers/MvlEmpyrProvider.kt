@@ -17,6 +17,10 @@ import org.jsoup.Jsoup
 import java.io.File
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import kotlin.collections.set
 import kotlin.math.log10
 import kotlin.text.toIntOrNull
@@ -598,6 +602,7 @@ open class MvlEmpyrAPI : MainAPI(){
 
     override suspend fun loadReviews(url: String, page: Int, data: String?): List<UserReview>
     {
+        if (page > 1) return emptyList()
         val json = """
         {
             "host": "www.mvlempyr.com",
@@ -630,6 +635,10 @@ open class MvlEmpyrAPI : MainAPI(){
         val commenters = reviewInfo.getJSONArray("commenters")
         val comments = reviewInfo.getJSONArray("comments")
 
+        val sortedComments = (0 until comments.length())
+            .map { comments.getJSONObject(it) }
+            .sortedByDescending { it.optString("createdTime") }
+
         // Map commenter IDs to usernames
         val users = mutableMapOf<String, String>()
         val useravatars = mutableMapOf<String, Boolean>()
@@ -645,8 +654,7 @@ open class MvlEmpyrAPI : MainAPI(){
 
         val reviews = mutableListOf<UserReview>()
 
-        for (i in 0 until comments.length()) {
-            val comment = comments.getJSONObject(i)
+        for (comment in sortedComments) {
 
             if (comment.optBoolean("isDeleted") ||
                 !comment.optBoolean("isApproved")
@@ -659,6 +667,41 @@ open class MvlEmpyrAPI : MainAPI(){
 
             val showimage=useravatars[userId]== true
 
+            val timestamp = comment.optString("createdTime")
+
+            val dateStr = try {
+                val date = SimpleDateFormat(
+                    "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+                    Locale.US
+                ).apply {
+                    timeZone = TimeZone.getTimeZone("UTC")
+                }.parse(timestamp)!!
+
+                val now = Date()
+                val diff = now.time - date.time
+
+                val minutes = diff / (1000 * 60)
+                val hours = diff / (1000 * 60 * 60)
+                val days = diff / (1000 * 60 * 60 * 24)
+
+                when {
+                    diff < 0 -> "just now"
+                    minutes < 1 -> "just now"
+                    minutes < 60 -> "$minutes minutes ago"
+                    hours < 24 -> "$hours hours ago"
+                    days == 1L -> "yesterday"
+                    days < 7 -> "$days days ago"
+                    days < 14 -> "last week"
+                    days < 30 -> "${days / 7} weeks ago"
+                    days < 60 -> "last month"
+                    days < 365 -> "${days / 30} months ago"
+                    days < 730 -> "last year"
+                    else -> "${days / 365} years ago"
+                }
+            } catch (e: Exception) {
+                null
+            }
+
 
             val avatartimgurl=if(showimage){"$avatarAPIurl/$userId/avatar?size=L"}else{"$avatarFallbackAPIurl?username=${username}&size=64&shape=square&format=png&uppercase=true&bold=true"}
 
@@ -666,7 +709,8 @@ open class MvlEmpyrAPI : MainAPI(){
                 UserReview(
                     username = username,
                     review = html,
-                    avatarUrl = fixUrlNull(avatartimgurl)
+                    avatarUrl = fixUrlNull(avatartimgurl),
+                    date = dateStr
                 )
             )
         }

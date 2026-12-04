@@ -193,6 +193,7 @@ open class NovelFireAPI : MainAPI() {
     override suspend fun load(url: String): LoadResponse {
         val document = app.get(url).document
         val infoDiv = document.select("div.novel-info")
+        val bookSlug = url.trimEnd('/').substringAfterLast("/")
 
         val title = infoDiv.selectFirst("h1.novel-title")?.text()
             ?: throw ErrorLoadingException("Title not found")
@@ -233,7 +234,7 @@ open class NovelFireAPI : MainAPI() {
                     ?.toIntOrNull() ?: 0
             score = Score.from5(document.selectFirst("div.rating strong.nub")?.text())
             related = getRelated(id)
-            reviewData = id
+            reviewData = bookSlug
         }
     }
 
@@ -297,39 +298,38 @@ open class NovelFireAPI : MainAPI() {
     }
 
 
-    companion object {
-        /** Dirty, but otherwise we have to update the mainapi too much */
-        private val reviewCursor: ConcurrentHashMap<Pair<String, Int>, String> = ConcurrentHashMap()
-    }
-
     override suspend fun loadReviews(url: String, page: Int, data: String?): List<UserReview> {
-        val id = data ?: return emptyList()
-        val cursor = if (page == 1) {
-            ""
-        } else {
-            reviewCursor[id to page] ?: return emptyList()
-        }
+        val book = data ?: return emptyList()
+        val realUrl = "$mainUrl/$sectionUrl/$book/reviews?page=$page"
+        val document  = app.get(realUrl).document
 
-        val realUrl = "$mainUrl/comment/show?post_id=$id&chapter_id=&order_by=newest&cursor=$cursor"
-        val res = app.get(realUrl).parsed<PostsResponse>()
+        val reviews = document.select(".box-review .review-item")
 
-        if (res.nextCursor.isNotBlank())
-            reviewCursor[id to (page + 1)] = res.nextCursor
+        return reviews.mapNotNull { review  ->
+            val username = review
+                .selectFirst(".review-info .username")
+                ?.text()
 
-        val reviews = Jsoup.parse(res.html).select("li:has(.comment-item)")
+            val reviewContent = review.selectFirst(".review-text")
+            val reviewBody = reviewContent
+                ?.selectFirst("[itemprop=reviewBody]")
+                ?.html()
 
-        return reviews.mapNotNull { r ->
-            val header = r.selectFirst("div.comment-header")
-            val body = r.selectFirst("div.comment-body")
+            val date = review
+                .selectFirst(".review-date")
+                ?.text()
 
-            val reviewContent = body?.selectFirst(".comment-text")
-            val isSpoiler = reviewContent?.attr("data-spoiler") == "1"
-            val reviewTxt = reviewContent?.html()
+            val avatar = review
+                .selectFirst(".review-info img.avatar")
+                ?.attr("src")
 
-            newReview(reviewTxt ?: return@mapNotNull null) {
-                username = header?.selectFirst(".username")?.text()
-                date = header?.selectFirst(".post-date")?.text() // Ej: "11h", "1d"
-                avatarUrl = fixUrlNull(header?.selectFirst("img.avatar")?.attr("src"))
+            val isSpoiler = reviewContent
+                ?.attr("data-spoiler") == "1"
+
+            newReview(reviewBody ?: return@mapNotNull null) {
+                this.username = username
+                this.date = date
+                this.avatarUrl = fixUrlNull(avatar)
                 containsSpoilers = isSpoiler
             }
         }
@@ -402,15 +402,6 @@ open class NovelFireAPI : MainAPI() {
     data class RelatedResponse(
         @JsonProperty("html")
         val html: String
-    )
-
-    data class PostsResponse(
-        @JsonProperty("has_more_pages")
-        val hasMore: Boolean,
-        @JsonProperty("html")
-        val html: String,
-        @JsonProperty("next_cursor")
-        val nextCursor: String,
     )
 
     data class AjaxChapterRoot(

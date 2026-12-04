@@ -1365,6 +1365,7 @@ object ResultScreen {
                     }
 
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(
                             MaterialTheme.padding.small
@@ -1372,16 +1373,22 @@ object ResultScreen {
                     ) {
                         if (review.username != null) {
                             Text(
+                                modifier = Modifier.weight(1f, fill = false),
                                 text = review.username,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
+
                         if (review.date != null) {
                             Text(
                                 text = review.date,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }
