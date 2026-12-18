@@ -197,6 +197,7 @@ open class WuxiaBoxAPI : MainAPI() {
         return document.select("div.section-body > ul.novel-list > li").mapNotNull { element ->
             val href = element.selectFirst("a")?.attr("href") ?: return@mapNotNull null
             val title = element.selectFirst("h5")?.text() ?: return@mapNotNull null
+            val chapterCount = Regex("""Chapter\s+(\d+)""").find(element.select(".novel-stats").text())?.groupValues?.get(1)
             newSearchResponse(
                 name = title,
                 url = href
@@ -204,6 +205,7 @@ open class WuxiaBoxAPI : MainAPI() {
                 posterUrl = fixUrlNull(
                     element.selectFirst("img")?.attr("data-src")
                 )
+                totalChapterCount = chapterCount
             }
         }
     }

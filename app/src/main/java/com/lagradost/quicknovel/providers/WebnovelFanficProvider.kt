@@ -398,11 +398,12 @@ open class WebnovelFanficAPI : MainAPI(){
 
     override suspend fun loadHtml(url: String): String? {
         val fullUrl = fixUrl(url)
-        Log.d("WebnovelFanficProvider", "Loading Chapter HTML from URL: $fullUrl")
+        //Log.d("WebnovelFanficProvider", "Loading Chapter HTML from URL: $fullUrl")
 
         try {
             val document = app.get(fullUrl).document
-            val contentElement = document.selectFirst("div.cha-content[data-report-l1='3'] div.cha-words")
+            //Log.d("WebnovelFanficProvider", "Doc: $document")
+            val contentElement = document.selectFirst("div[id^=content-]")
             val content = contentElement?.html()
 
             if (content != null) {

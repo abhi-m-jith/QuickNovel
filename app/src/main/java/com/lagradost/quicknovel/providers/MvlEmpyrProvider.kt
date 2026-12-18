@@ -475,31 +475,6 @@ open class MvlEmpyrAPI : MainAPI(){
         //Log.d("MVLEmpyrProvider", "${novelData["genre"]}")
         //Log.d("MVLEmpyrProvider", "${totalChapters}")
 
-        // ====================== Check Latest Chapter Date ========================
-        val latestChapterApiUrl = "$chapterNamesApiUrl" + "tags=$tag&per_page=1&page=1"
-        val latestChapterResponse = app.get(latestChapterApiUrl).parsed<List<Map<String, Any>>>()
-        val latestChapterDate = latestChapterResponse.firstOrNull()?.get("date") as? String
-
-        val cachedDate = novelLastUpdated[novelCode]
-        val cachedChapters = chapterListCache[novelCode]
-
-        if (cachedDate != null && latestChapterDate != null && cachedDate == latestChapterDate && cachedChapters != null) {
-            // Cache is valid, no updates detected
-            //Log.d("MVLEmpyrProvider", "No updates. Loaded chapters from cache for novelCode=$novelCode")
-            return newStreamResponse(name, fixUrl(url), cachedChapters) {
-                this.author = author
-                this.posterUrl = poster
-                this.synopsis = synopsisText
-                this.score=Score.from5(Ratingscore)
-                this.peopleVoted=ReviewCount
-                this.tags=genreList
-                reviewData=slug
-                setStatus(status)
-            }
-        }
-        // =========================================================================
-
-
 
         val chapters = mutableListOf<ChapterData>()
 
@@ -546,10 +521,7 @@ open class MvlEmpyrAPI : MainAPI(){
 
         chapters.reverse() // Reverse to have chapter 1 first
 
-        // =================== SAVE TO CACHE ==========================
-        chapterListCache[novelCode] = chapters
-        //Log.d("MVLEmpyrProvider", "Chapters cached for novelCode=$novelCode")
-        // ============================================================
+
 
         return newStreamResponse(name,fixUrl(url), chapters) {
             this.author = author
@@ -563,40 +535,18 @@ open class MvlEmpyrAPI : MainAPI(){
         }
     }
 
-    fun decodeHtmlManually(input: String): String {
-        return input
-            .replace("\\u003C", "<")
-            .replace("\\u003E", ">")
-            .replace("\\\"", "\"")
-            .replace("\\n", "\n")
-    }
-
-
     override suspend fun loadHtml(url: String): String? {
 
         val fullUrl = fixUrl(url)
         //Log.d("MVLEmpyrProvider", "Loading Chapter HTML from URL: $fullUrl")
+        val document = app.get(fullUrl).document
+        val title = document.selectFirst("h2.chapter-name")?.text() ?: ""
+        val contentElement = document.selectFirst("div#chapter") ?: return null
 
-        try {
-            val contentraw = withContext(Dispatchers.Main) {
-                webViewLoader.load(url = fullUrl, selector = "div#chapter")
-            }
-            val document = Jsoup.parse(decodeHtmlManually(contentraw.toString()))
-            //val ContentElement = document.selectFirst("div#chapter.ct-text-block")
-            val content = document.html()
-
-            if (content != null) {
-                // Log.d("MVLEmpyrProvider", "Chapter Content Loaded Successfully from Primary URL")
-                return content
-            } else {
-                Log.e("MVLEmpyrProvider", "Chapter Content NOT FOUND in Primary URL, attempting fallback...")
-            }
-        } catch (e: Exception) {
-            Log.e("MVLEmpyrProvider", "Primary URL failed with exception: ${e.message}")
-        }
-
-
-        return  null;
+        return if (title.isEmpty())
+            contentElement.html()
+        else
+            "<p>$title</p><br>${contentElement.html()}"
     }
 
 
@@ -703,13 +653,13 @@ open class MvlEmpyrAPI : MainAPI(){
             }
 
 
-            val avatartimgurl=if(showimage){"$avatarAPIurl/$userId/avatar?size=L"}else{"$avatarFallbackAPIurl?username=${username}&size=64&shape=square&format=png&uppercase=true&bold=true"}
+            val avatarImgUrl=if(showimage){"$avatarAPIurl/$userId/avatar?size=L"}else{"$avatarFallbackAPIurl?username=${username}&size=64&shape=square&format=png&uppercase=true&bold=true"}
 
             reviews.add(
                 UserReview(
                     username = username,
                     review = html,
-                    avatarUrl = fixUrlNull(avatartimgurl),
+                    avatarUrl = fixUrlNull(avatarImgUrl),
                     date = dateStr
                 )
             )
