@@ -13,6 +13,7 @@ import com.lagradost.quicknovel.SearchResponse
 import com.lagradost.quicknovel.UserReview
 import com.lagradost.quicknovel.fixUrlNull
 import com.lagradost.quicknovel.network.WebViewResolver
+import com.lagradost.quicknovel.network.utils.CookiesUtils
 import com.lagradost.quicknovel.newChapterData
 import com.lagradost.quicknovel.newReview
 import com.lagradost.quicknovel.newSearchResponse
@@ -20,6 +21,7 @@ import com.lagradost.quicknovel.newStreamResponse
 import com.lagradost.quicknovel.setStatus
 import com.lagradost.quicknovel.util.AppUtils.parseJson
 import com.lagradost.quicknovel.util.CommonHeaders
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -138,6 +140,7 @@ object WtrLabProvider : MainAPI() {
             val name = titleHolder.attr("title")
             newSearchResponse(name, href) {
                 posterUrl = fixUrlNull(select.selectFirst("a img")?.attr("src"))
+                posterHeaders = mapOf(CommonHeaders.useCloudflareKillerHeader to "false")
             }
         }
     }
@@ -184,6 +187,7 @@ object WtrLabProvider : MainAPI() {
         return newStreamResponse(title, url, chapters) {
             synopsis = doc.selectFirst(".desc-wrap")?.text()
             posterUrl = fixUrlNull(doc.selectFirst(".image-wrap > img")?.attr("src"))
+            posterHeaders = mapOf(CommonHeaders.useCloudflareKillerHeader to "false")
             val details = doc.select("div.detail-buttons div")
             details.forEach { div ->
                 if (div.text().contains("Views")) {
@@ -244,96 +248,33 @@ object WtrLabProvider : MainAPI() {
 
     override suspend fun loadHtml(url: String): String? {
         val urlWithService = if (url.contains("?")) "$url&service=web" else "$url?service=web"
-        try {
-            val doc = app.get(urlWithService).document
-            val jsonNode = doc.selectFirst("#__NEXT_DATA__")
-            val json = jsonNode?.data() ?: throw ErrorLoadingException("No content")
-            val chaptersJson = parseJson<LoadJsonResponse.Root>(json)
-            val chapter = chaptersJson.props.pageProps.serie
-
-        val root = app.post(
-            url = "$mainUrl/api/reader/get", data = mapOf(
-                "chapter_id" to chapter.chapter.id.toString(),
-                "chapter_no" to chapter.serieData.slug,
-                "force_retry" to "false",
-                "language" to "en",
-                "raw_id" to chapter.serieData.rawId.toString(),
-                "retry" to "false",
-                "translate" to "web",
-            )
-        ).parsed<LoadJsonResponse2.Root>()
-
-            val paragraphs = decryptContent(root.data.data.body)
-            val text = StringBuilder()
-            for (p in paragraphs) {
-                text.append("<p>")
-                text.append(p)
-                text.append("</p>")
-            }
-            return text.toString()
-        } catch (e: Exception) {
-            WebViewResolver(scriptToFinish = """
+        repeat(3){
+            try {
+                return WebViewResolver(scriptToFinish = """
                              (function() {
-                                 clearInterval(checkInterval);
-                                 var checkInterval = setInterval(function() {
+                                 clearInterval(window.checkInterval);
+                                 window.checkInterval = setInterval(function() {
                                      var element = document.querySelector("div.chapter-body");
                                      var firstLine = element ? element.querySelector("div[data-line]") : null;
                                      if (firstLine && firstLine.innerText.trim().length > 0) {
-                                         clearInterval(checkInterval);
+                                         clearInterval(window.checkInterval);
                                          NativeAndroid.onElementFound(element.innerHTML);
                                      }
                                  }, 1000);
-                                 setTimeout(function() { clearInterval(checkInterval); }, 30000);
+                                 setTimeout(function() { 
+                                 clearInterval(window.checkInterval); 
+                                 NativeAndroid.onElementFound("errorrrr"+document.body.outerHTML);
+                                 }, 60000);
                              })();
                          """.trimIndent()).getHtml(
-                url = urlWithService,
-            )
-            return null //retry loadhtml with new cookies
+                    url = urlWithService,
+                ) ?: throw ErrorLoadingException("cant' get chapter text")
+            } catch (e: Exception){
+                CookiesUtils.clearCookiesForHost(mainUrl.toHttpUrl())
+            }
         }
+        return null
     }
-
-    fun decryptContent(encryptedText: String): List<String> {
-        if (encryptedText.isEmpty()) return emptyList()
-
-        var isArray = false
-        var rawText = encryptedText
-
-        if (encryptedText.startsWith("arr:")) {
-            isArray = true
-            rawText = encryptedText.removePrefix("arr:")
-        } else if (encryptedText.startsWith("str:")) {
-            rawText = encryptedText.removePrefix("str:")
-        }
-
-        val parts = rawText.split(":")
-        if (parts.size != 3) throw IllegalArgumentException("Invalid format")
-
-        val ivBytes = Base64.decode(parts[0], Base64.DEFAULT)
-        val shortCipher = Base64.decode(parts[1], Base64.DEFAULT)
-        val longCipher = Base64.decode(parts[2], Base64.DEFAULT)
-
-        val cipherBytes = ByteArray(longCipher.size + shortCipher.size)
-        System.arraycopy(longCipher, 0, cipherBytes, 0, longCipher.size)
-        System.arraycopy(shortCipher, 0, cipherBytes, longCipher.size, shortCipher.size)
-
-        val keyString = "IJAFUUxjM25hyzL2AZrn0wl7cESED6Ru"
-        val keyBytes = keyString.substring(0, 32).toByteArray(Charsets.UTF_8)
-        val secretKey = SecretKeySpec(keyBytes, "AES")
-
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        val gcmSpec = GCMParameterSpec(128, ivBytes)
-        cipher.init(Cipher.DECRYPT_MODE, secretKey, gcmSpec)
-
-        val decryptedBytes = cipher.doFinal(cipherBytes)
-        val decryptedText = decryptedBytes.toString(Charsets.UTF_8)
-
-        return if (isArray) {
-            parseJson<List<String>>(decryptedText)
-        } else {
-            listOf(decryptedText)
-        }
-    }
-
     data class RelatedResponse(
         @JsonProperty("success") val success: Boolean,
         @JsonProperty("data") val data: List<RelatedItem>? = null

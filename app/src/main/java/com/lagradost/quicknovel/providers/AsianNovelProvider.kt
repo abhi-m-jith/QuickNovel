@@ -10,12 +10,13 @@ import com.lagradost.quicknovel.R
 import com.lagradost.quicknovel.ReleaseStatus
 import com.lagradost.quicknovel.SearchResponse
 import com.lagradost.quicknovel.UserReview
+import com.lagradost.quicknovel.fixUrl
 import com.lagradost.quicknovel.fixUrlNull
 import com.lagradost.quicknovel.newChapterData
 import com.lagradost.quicknovel.newReview
 import com.lagradost.quicknovel.newSearchResponse
 import com.lagradost.quicknovel.newStreamResponse
-import com.lagradost.quicknovel.util.AppUtils.parseJson
+import com.lagradost.quicknovel.setStatus
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 
@@ -28,16 +29,15 @@ object AsianNovelProvider : MainAPI() {
     override val hasReviews = true
     override val usesCloudFlareKiller = true
 
-    //idk, this solves out of memory
     override val rateLimitTime = 3000L
 
     override val orderBys = listOf(
-        "Updated" to "modified",
-        "Published" to "date",
-        "Title" to "title",
-        "Comments" to "comment",
-        "Words" to "words",
+        "Recently Updated" to "updated",
+        "Newest" to "newest",
+        "Most Liked" to "likes",
+        "Title A-Z" to "title"
     )
+
     override val tags = listOf(
         "All" to "",
         "Action" to "action",
@@ -49,7 +49,7 @@ object AsianNovelProvider : MainAPI() {
         "Ecchi" to "ecchi",
         "Fantasy" to "fantasy",
         "Gender Bender" to "gender-bender",
-        "GL&Lesbian" to "girllove",
+        "GL & Lesbian" to "girllove",
         "Harem" to "harem",
         "Historical" to "historical",
         "Horror" to "horror",
@@ -75,17 +75,33 @@ object AsianNovelProvider : MainAPI() {
         "Wuxia" to "wuxia",
         "Xianxia" to "xianxia",
         "Yaoi" to "yaoi",
-        "Yuri" to "yuri",
+        "Yuri" to "yuri"
     )
 
-    //I use this before Jsoup to avoid out of memory
-    private fun String.cleanRawHtml(): String {
-        return this
-            .replace(Regex("<script.*?>[\\s\\S]*?</script>", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("<style.*?>[\\s\\S]*?</style>", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("<svg.*?>[\\s\\S]*?</svg>", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("<iframe.*?>[\\s\\S]*?</iframe>", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("<noscript.*?>[\\s\\S]*?</noscript>", RegexOption.IGNORE_CASE), "")
+    private fun String.fixApostrophes(): String = replace("#*#", "'")
+
+    private fun Document.cards(): List<SearchResponse> {
+        val newCards = select("article.fcv3-card").mapNotNull { card ->
+            val href = card.selectFirst("a.fcv3-card__link")?.attr("href") ?: return@mapNotNull null
+            val img = card.selectFirst("img")
+            val title = img?.attr("alt")?.trim()?.ifBlank { null }
+                ?: card.selectFirst(".fcv3-card__title")?.text()?.replace("#*#", "'")?.trim()
+                ?: return@mapNotNull null
+            val fullUrl = fixUrl(href)
+            val poster = fixUrlNull(img?.attr("src")?.takeUnless { it.startsWith("data:") })
+            newSearchResponse(title, fullUrl) {
+                this.posterUrl = poster
+            }
+        }
+        if (newCards.isNotEmpty()) return newCards
+
+        return select("li.card, section > ul > li").mapNotNull { card ->
+            val href = card.selectFirst("a")?.attr("href") ?: return@mapNotNull null
+            val title = card.selectFirst("h3")?.text()?.trim() ?: return@mapNotNull null
+            newSearchResponse(title, fixUrl(href)) {
+                this.posterUrl = fixUrlNull(card.selectFirst("img")?.attr("src"))
+            }
+        }
     }
 
     override suspend fun loadMainPage(
@@ -141,10 +157,13 @@ object AsianNovelProvider : MainAPI() {
     }
 
     private fun getRelated(document: Document): List<SearchResponse> {
-        return document.select("div.yarpp-related > div > a").mapNotNull { element ->
+        return document.select("div.yarpp-related > div > a, div.yarpp > div > a").mapNotNull { element ->
+            val title = element.attr("title").ifBlank { element.text() }.fixApostrophes()
+            val href = element.attr("href")
+            if (title.isBlank() || href.isBlank()) return@mapNotNull null
             newSearchResponse(
-                name = element.attr("title"),
-                url = element.attr("href")
+                name = title,
+                url = fixUrl(href)
             ) {
                 posterUrl = fixUrlNull(
                     element.selectFirst("img")?.attr("src")?:"https://www.royalroad.com/dist/img/nocover-new-min.png"
@@ -160,19 +179,30 @@ object AsianNovelProvider : MainAPI() {
             ?: document.selectFirst("div#fictioneer-story-data")?.attr("data-post-id")
             ?: ""
 
-        val title = document.selectFirst("h1.story__identity-title")?.text()
+        val rawTitle = document.selectFirst("h1.story__identity-title")?.text()?.trim()
+            ?: document.selectFirst("h1")?.text()?.trim()
             ?: throw ErrorLoadingException("Title not found")
+        val title = rawTitle.fixApostrophes()
 
         val chapters = document.select("div.chapter-group > ol > li").mapNotNull { li ->
             val a = li.selectFirst("a.chapter-group__list-item-link")
                 ?: return@mapNotNull null
             newChapterData(a.text(), a.attr("href"))
         }
+
+
         return newStreamResponse(title, url, chapters) {
             this.posterUrl = document.selectFirst("img.wp-post-image")?.attr("src")?:"https://www.royalroad.com/dist/img/nocover-new-min.png"
             this.synopsis = document.selectFirst("section.story__summary")?.html()
             this.author = document.selectFirst("div.story__identity-meta > a.author")?.text()
             this.tags = document.select("div#edit-genre > a").map { it.text() }
+
+            val statusText = document.selectFirst("span.story__status")?.text()?.trim()?.lowercase().orEmpty()
+            if ("oneshot" in statusText) {
+                this.status = ReleaseStatus.Completed
+            } else {
+                this.setStatus(statusText)
+            }
             this.related = getRelated(document)
             this.reviewData = postId
             this.status = when {
@@ -186,20 +216,12 @@ object AsianNovelProvider : MainAPI() {
     }
 
     override suspend fun loadHtml(url: String): String? {
-        val res = app.get(url).text
-        // Extract content div before parsing to save memory
-        val contentRegex = Regex(
-            "<section id=\"chapter-content\"[^>]*>([\\s\\S]*?)</section>",
-            RegexOption.IGNORE_CASE
-        )
-        val match = contentRegex.find(res)
-        val htmlToParse = (match?.groupValues?.get(0) ?: res).cleanRawHtml()
-
-        val document = Jsoup.parseBodyFragment(htmlToParse)
-        val html = document.selectFirst("section#chapter-content > div")?.html()
-            ?: document.selectFirst("section#chapter-content")?.html()
-
-        return html
+        val document = app.get(url).document
+        document.select("script, style, svg, iframe, noscript").remove()
+        val content = document.selectFirst("section#chapter-content > div")
+            ?: document.selectFirst("section#chapter-content")
+            ?: return null
+        return content.html()
     }
 
     override suspend fun search(query: String,page: Int): List<SearchResponse> {
@@ -237,13 +259,10 @@ object AsianNovelProvider : MainAPI() {
         val postId = data ?: return emptyList()
         val apiUrl =
             "$mainUrl/wp-json/fictioneer/v1/get_story_comments?nonce=50aeb0e8c2&post_id=$postId&page=$page"
-        val res = app.get(apiUrl).text.cleanRawHtml()
-        val cleanHtml = parseJson<CommentResponse>(res).data.html ?: return emptyList()
-        val document = Jsoup.parseBodyFragment(cleanHtml)
-
+        val res = app.get(apiUrl).parsed<CommentResponse>().data.html ?: return emptyList()
+        val document = Jsoup.parseBodyFragment(res)
         val reviews = document.select("li.fictioneer-comment").mapNotNull { element ->
-            val body =
-                element.selectFirst(".fictioneer-comment__body")?.html() ?: return@mapNotNull null
+            val body = element.selectFirst(".fictioneer-comment__body")?.html() ?: return@mapNotNull null
 
             newReview(body) {
                 username = element.selectFirst(".fictioneer-comment__author")?.text()

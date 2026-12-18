@@ -81,16 +81,16 @@ class Apis {
     companion object {
         val apis: List<MainAPI> = arrayOf(
             //AllProvider(),
-            AllNovelProvider,
+            //AllNovelProvider, //now is NovelFull
             AnnasArchive,
-            ArNoProvider,
+            //ArNoProvider,
             AsianNovelProvider,
             //AzynovelProvider(), // dont exist anymore
             //BestLightNovelProvider(), //dont exist anymore
             BrightNovelProvider,
             BdBooksPovider,
             CentralNovelProvider,
-            ChrysanthemumGardenProvider,
+            //ChrysanthemumGardenProvider, //is dead
             ChikariProvider,
             //ComrademaoProvider(), // domain sold/down?
             DevilNovelsProvider,
@@ -100,7 +100,7 @@ class Apis {
             FaqWikiProvider,
             FenrirRealProvider,
             FreewebnovelProvider,
-            GraycityProvider,
+            //GraycityProvider, //domain dead
             GalaxyNovelsProvider,
             HiraethTranslationProvider,
             IndoWebNovelProvider,
@@ -113,7 +113,7 @@ class Apis {
             LnoriProvider,
             LnMTLProvider,
             LuxonScansProvider,
-            MeioNovelProvider,
+            //MeioNovelProvider,
             //MNovelFreeProvider(), // same as NovelFullVipProvider
             MtlNovelProvider,
             NoBadNovelProvider,
@@ -128,13 +128,13 @@ class Apis {
             NovelFranceProvider,
             //NovelPassionProvider(), // Site gone
             //NovelsOnlineProvider(), // not working
-            NovLoveProvider,
+            //NovLoveProvider,
             NovelPhoenixProvider,
             PawReadProver,
             //PlanetaEpubProvider(), //not working
             QuanbenProvider,
             RanobesProvider,
-            RanovelProvider,
+            //RanovelProvider,
             RanobeHubProvider,
             //RanobesProvider(),
             //ReadAnyBookProvider(), // Books locked behind login
