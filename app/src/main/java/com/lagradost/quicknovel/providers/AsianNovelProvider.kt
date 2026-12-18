@@ -27,7 +27,6 @@ object AsianNovelProvider : MainAPI() {
     override val lang = "en"
     override val hasMainPage = true
     override val hasReviews = true
-    override val usesCloudFlareKiller = true
 
     override val rateLimitTime = 3000L
 
@@ -110,49 +109,10 @@ object AsianNovelProvider : MainAPI() {
         orderBy: String?,
         tag: String?
     ): HeadMainPageResponse {
-        val range = if (page == 1) {
-            1..2
-        } else {
-            val actualPage = page + 1
-            actualPage..actualPage
-        }
-        var url = ""
-        val novels = mutableListOf<SearchResponse>()
-        range.forEach { r ->
-            url = if (tag.isNullOrEmpty())
-                "$mainUrl/stories/page/$r/?order=desc&orderby=$orderBy"
-            else "$mainUrl/genre/xuanhuan/page/$r/"
-            val res = app.get(url).text
-
-            val document = Jsoup.parse(res)
-
-            val novelss = document.select(
-                ".fcv3-listing__grid article.fcv3-card"
-            )
-
-            novels.addAll(novelss.mapNotNull { novel->
-                val link = novel.selectFirst("a.fcv3-card__link")
-                    ?: return@mapNotNull null
-
-                val title = novel.selectFirst(".fcv3-card__title")
-                    ?.text()
-                    ?: link.attr("aria-label")
-
-                val novelUrl = link.absUrl("href")
-
-                val image = novel.selectFirst("img.wp-post-image")
-                    ?.absUrl("src")
-
-                val stats = novel.select(".fcv3-card__stats > span")
-                val chapterCount = stats.getOrNull(1)?.text()
-
-                newSearchResponse(title, novelUrl) {
-                    posterUrl = image?:"https://www.royalroad.com/dist/img/nocover-new-min.png"
-                    totalChapterCount = chapterCount
-                }
-            })
-        }
-
+        val base = if (tag.isNullOrBlank()) "$mainUrl/stories/" else "$mainUrl/genre/$tag/"
+        val url = (if (page <= 1) base else "${base}page/$page/") + "?orderby=$orderBy"
+        val res = app.get(url).document
+        val novels = res.cards().distinctBy { it.url }
         return HeadMainPageResponse(url, novels)
     }
 
@@ -166,15 +126,16 @@ object AsianNovelProvider : MainAPI() {
                 url = fixUrl(href)
             ) {
                 posterUrl = fixUrlNull(
-                    element.selectFirst("img")?.attr("src")?:"https://www.royalroad.com/dist/img/nocover-new-min.png"
+                    element.selectFirst("img")?.attr("src")
                 )
             }
         }
     }
 
     override suspend fun load(url: String): LoadResponse {
-        val res = app.get(url).text.cleanRawHtml()
-        val document = Jsoup.parseBodyFragment(res)
+        val document = app.get(url).document
+        document.select("script, style, svg, iframe, noscript").remove()
+
         val postId = document.selectFirst("link[rel=shortlink]")?.attr("href")?.substringAfter("p=")
             ?: document.selectFirst("div#fictioneer-story-data")?.attr("data-post-id")
             ?: ""
@@ -185,15 +146,29 @@ object AsianNovelProvider : MainAPI() {
         val title = rawTitle.fixApostrophes()
 
         val chapters = document.select("div.chapter-group > ol > li").mapNotNull { li ->
-            val a = li.selectFirst("a.chapter-group__list-item-link")
-                ?: return@mapNotNull null
-            newChapterData(a.text(), a.attr("href"))
+            val a = li.selectFirst("a.chapter-group__list-item-link") ?: return@mapNotNull null
+            val chapterName = a.text().trim().fixApostrophes()
+            val chapterUrl = fixUrl(a.attr("href"))
+            val releaseDate = li.selectFirst("time span.list-view")?.text()?.trim()
+                ?: li.selectFirst("div.pseudo-separator")?.text()?.trim()
+            newChapterData(chapterName, chapterUrl) {
+                dateOfRelease = releaseDate
+            }
         }
 
 
         return newStreamResponse(title, url, chapters) {
-            this.posterUrl = document.selectFirst("img.wp-post-image")?.attr("src")?:"https://www.royalroad.com/dist/img/nocover-new-min.png"
-            this.synopsis = document.selectFirst("section.story__summary")?.html()
+            this.posterUrl = fixUrlNull(
+                document.selectFirst("figure.story__thumbnail img")?.attr("src")
+                    ?: document.selectFirst("img.wp-post-image")?.attr("src")
+            )
+
+            val summary = document.selectFirst("section.story__summary")?.apply {
+                select(".yarpp, .yarpp-related").remove()
+            }
+            this.synopsis = summary?.select("p")?.map { it.text().trim() }?.filter { it.isNotBlank() }
+                ?.joinToString("\n\n")?.ifBlank { null }
+                ?: summary?.html()
             this.author = document.selectFirst("div.story__identity-meta > a.author")?.text()
             this.tags = document.select("div#edit-genre > a").map { it.text() }
 
@@ -205,13 +180,6 @@ object AsianNovelProvider : MainAPI() {
             }
             this.related = getRelated(document)
             this.reviewData = postId
-            this.status = when {
-                document.selectFirst(".story__status._completed") != null -> ReleaseStatus.Completed
-                document.selectFirst(".story__status._paused") != null -> ReleaseStatus.Paused
-                document.selectFirst(".story__status._dropped") != null -> ReleaseStatus.Dropped
-                document.selectFirst(".story__status._stubbed") != null -> ReleaseStatus.Stubbed
-                else -> ReleaseStatus.Ongoing
-            }
         }
     }
 
@@ -224,35 +192,17 @@ object AsianNovelProvider : MainAPI() {
         return content.html()
     }
 
-    override suspend fun search(query: String,page: Int): List<SearchResponse> {
-        val url = "$mainUrl/page/$page/?s=${Uri.encode(query.trim()).replace("%20", "+")}"
-        val res = app.get(url).text.cleanRawHtml()
-        val document = Jsoup.parse(res)
+    override suspend fun search(query: String): List<SearchResponse> {
+        val q = Uri.encode(query.trim())
+        val res1 = app.get("$mainUrl/stories/?s=$q").document
+        res1.select("script, style, svg, iframe, noscript").remove()
+        val results = res1.cards()
+        if (results.isNotEmpty()) return results
 
-        val result = document.select(
-            ".fcv3-listing__grid > article.fcv3-card"
-        ).mapNotNull { card ->
-
-            val href = card.selectFirst("a.fcv3-card__link")
-                ?.attr("href")
-                ?.takeIf { it.isNotBlank() }
-                ?: return@mapNotNull null
-
-            val title = card.selectFirst(".fcv3-card__title")
-                ?.text()
-                ?.takeIf { it.isNotBlank() }
-                ?: return@mapNotNull null
-
-            val chapterCount = card.select(
-                ".fcv3-card__stats > span"
-            ).getOrNull(1)?.text()
-
-            newSearchResponse(title, href) {
-                posterUrl = card.selectFirst("img")?.absUrl("src")?:"https://www.royalroad.com/dist/img/nocover-new-min.png"
-                this.totalChapterCount = chapterCount
-            }
-        }
-        return result
+        val url = "$mainUrl/?s=$q&post_type=fcn_story&sentence=0&orderby=modified&order=desc"
+        val res2 = app.get(url).document
+        res2.select("script, style, svg, iframe, noscript").remove()
+        return res2.cards()
     }
 
     override suspend fun loadReviews(url: String, page: Int, data: String?): List<UserReview> {
