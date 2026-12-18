@@ -88,8 +88,11 @@ object AsianNovelProvider : MainAPI() {
                 ?: return@mapNotNull null
             val fullUrl = fixUrl(href)
             val poster = fixUrlNull(img?.attr("src")?.takeUnless { it.startsWith("data:") })
+            val stats = card.select(".fcv3-card__stats > span")
+            val chapterCount = stats.getOrNull(1)?.text()
             newSearchResponse(title, fullUrl) {
                 this.posterUrl = poster
+                totalChapterCount = chapterCount
             }
         }
         if (newCards.isNotEmpty()) return newCards
