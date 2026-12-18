@@ -47,6 +47,7 @@ import com.lagradost.quicknovel.downloader.BookFiles.resetApiLastRequestTime
 import com.lagradost.quicknovel.downloader.BookReader
 import com.lagradost.quicknovel.downloader.BookState
 import com.lagradost.quicknovel.downloader.copy
+import com.lagradost.quicknovel.mvvm.AnimeCharacterHelper
 import com.lagradost.quicknovel.mvvm.BookHelper.ReplaceText
 import com.lagradost.quicknovel.mvvm.Resource
 import com.lagradost.quicknovel.mvvm.letInner
@@ -560,6 +561,9 @@ class ReadActivityViewModel : ViewModel() {
     private var isInApp: Boolean = true
     private var leftAppAt: ScrollIndex? = null
     val translationManager = TranslationManager()
+
+    val characterKey: String
+        get() = book.id.toString()
 
     fun leftApp() {
         lastChangeIndex?.let { setScrollKeys(it) }
@@ -1269,6 +1273,8 @@ class ReadActivityViewModel : ViewModel() {
             is Resource.Success -> {
                 init(loadedBook.value, context)
 
+                safe { AnimeCharacterHelper.load(context, characterKey,true,true) }
+
                 initMLFromSettings(mlSettings, false)
 
                 // cant assume we know a chapter max as it can expand
@@ -1891,13 +1897,13 @@ class ReadActivityViewModel : ViewModel() {
         bionicReadingLive
     )
 
-    val highlightPokemonLive: MutableLiveData<Boolean> = MutableLiveData(null)
+    val highlightCharactersLive: MutableLiveData<Boolean> = MutableLiveData(null)
 
-    var highlightPokemon by PreferenceDelegateLiveView(
+    var highlightCharacters by PreferenceDelegateLiveView(
         EPUB_TEXT_POKEMON,
         false,
         Boolean::class,
-        highlightPokemonLive
+        highlightCharactersLive
     )
 
     val isTextSelectableLive: MutableLiveData<Boolean> = MutableLiveData(null)

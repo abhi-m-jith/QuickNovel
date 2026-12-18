@@ -33,12 +33,12 @@ object PokedexHelper {
 
         if (isLoaded) return
 
-        val jsonString = context.resources
+        val pokemonJsonString = context.resources
             .openRawResource(R.raw.pokedex)
             .bufferedReader()
             .use { it.readText() }
 
-        val pokedex = JSONObject(jsonString)
+        val pokedex = JSONObject(pokemonJsonString)
             .getJSONArray("pokedex")
 
         val list = mutableListOf<Pokemon_Data>()

@@ -342,6 +342,19 @@ fun SearchResponseRow(
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
+            if (!response.apiName.isNullOrBlank()) {
+                Text(
+                    text = response.apiName,
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .rounded()
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.85f))
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                )
+            }
             if (!response.totalChapterCount.isNullOrBlank()) {
                 Text(
                     text = "${response.totalChapterCount} Chapters",
@@ -681,6 +694,20 @@ fun SearchResponseItem(
                     }
                 }
             }
+        }
+
+        if (!response.apiName.isNullOrBlank()) {
+            Text(
+                text = response.apiName,
+                color = Color.White,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.85f))
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
+            )
         }
 
         Box(

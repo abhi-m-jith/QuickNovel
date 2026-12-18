@@ -39,9 +39,9 @@ import com.lagradost.quicknovel.databinding.SingleLoadingBinding
 import com.lagradost.quicknovel.databinding.SingleOverscrollChapterBinding
 import com.lagradost.quicknovel.databinding.SingleSeparatorBinding
 import com.lagradost.quicknovel.databinding.SingleTextBinding
-import com.lagradost.quicknovel.mvvm.PokedexHelper
+import com.lagradost.quicknovel.mvvm.NameFinder
 import com.lagradost.quicknovel.mvvm.logError
-import com.lagradost.quicknovel.ui.result.PokemonDialog
+import com.lagradost.quicknovel.ui.result.CharacterDialog
 import com.lagradost.quicknovel.util.Apis
 import com.lagradost.quicknovel.util.UIHelper
 import com.lagradost.quicknovel.util.UIHelper.popupMenu
@@ -187,7 +187,7 @@ data class TextConfig(
     val backgroundColor: Int,
     val bionicReading: Boolean,
     val isTextSelectable: Boolean,
-    val highlightPokemon: Boolean,
+    val highlightCharacters: Boolean,
     /** Vertical text padding in dp */
     val verticalPadding: Float,
 ) {
@@ -286,9 +286,9 @@ class TextAdapter(
         return true
     }
 
-    fun changePokemonHighlight(enabled: Boolean): Boolean {
-        if (config.highlightPokemon == enabled) return false
-        config = config.copy(highlightPokemon = enabled)
+    fun changeHighlightCharacters(enabled: Boolean): Boolean {
+        if (config.highlightCharacters == enabled) return false
+        config = config.copy(highlightCharacters = enabled)
         return true
     }
 
@@ -679,8 +679,8 @@ class TextAdapter(
                         obj.text
                     }
 
-                    text = if (config.highlightPokemon) {
-                        applyPokemonHighlights(displayText)
+                    text = if (config.highlightCharacters) {
+                        highlightCharacters(displayText)
                     } else {
                         displayText
                     }
@@ -713,25 +713,25 @@ class TextAdapter(
         }
     }
 
-    private fun applyPokemonHighlights(text: CharSequence): CharSequence {
+    private fun highlightCharacters(text: CharSequence): CharSequence {
         val spannable = SpannableString(text)
 
-        val matches = PokedexHelper.findPokemon(text.toString())
+        val matches = NameFinder.find(text.toString())
 
-        for (pokemon in matches) {
-            // Clickable Pokémon name
+        for (match in matches) {
+            // Clickable character / Pokémon name
             spannable.setSpan(
                 object : ClickableSpan() {
                     override fun onClick(widget: View) {
-                        PokemonDialog.show(widget.context, pokemon)
+                        CharacterDialog.show(widget.context, match)
                     }
 
                     override fun updateDrawState(ds: TextPaint) {
                         ds.isUnderlineText = true
                     }
                 },
-                pokemon.start,
-                pokemon.end,
+                match.start,
+                match.end,
                 Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
             )
         }

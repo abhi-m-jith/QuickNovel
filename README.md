@@ -9,7 +9,8 @@ Adfree FOSS Android app for downloading novels. It also functions as an Epub rea
 **Download:** https://github.com/LagradOst/QuickNovel/releases
 
 **New Features added:** 
-Replace Text in Chapter
+- Replace Text in Chapter
+- Character Image Viewer
 
 **Providers used:** 
 

@@ -83,7 +83,8 @@ import com.google.android.material.tabs.TabLayout
 import com.lagradost.cloudstream4.AppSettings
 import com.lagradost.quicknovel.ReadActivityViewModel.MLSettings.Companion.AUTO_LANG
 import com.lagradost.quicknovel.mvvm.BookHelper
-import com.lagradost.quicknovel.mvvm.PokedexHelper
+import com.lagradost.quicknovel.mvvm.CharacterStore
+import com.lagradost.quicknovel.ui.result.CharacterSourcesBottomSheet
 import com.lagradost.quicknovel.ui.result.ReplaceWordsBottomSheet
 import com.lagradost.quicknovel.util.SubtitleHelper
 import com.lagradost.quicknovel.util.UIHelper.fixSystemBarsPadding
@@ -717,9 +718,16 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
 
 
     private fun openReplaceWordsDialog() {
-
         ReplaceWordsBottomSheet.newInstance(bookId)
             .show(supportFragmentManager, "ReplaceWordsBottomSheet")
+        val bottomSheetDialog = BottomSheetDialog(this)
+        readSettingsBottomSheet = bottomSheetDialog
+    }
+
+    private fun openCharacterSourcesDialog() {
+        CharacterSourcesBottomSheet
+            .newInstance(viewModel.characterKey, viewModel.book.title())
+            .show(supportFragmentManager, "CharacterSourcesBottomSheet")
     }
 
 
@@ -736,7 +744,6 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
         setContentView(binding.root)
         fixSystemBarsPadding(binding.readerBottomViewHolder, padTop = false, overlayCutout = false)
         fixSystemBarsPadding(binding.readToolbarHolder, padBottom = false, overlayCutout = false)
-        PokedexHelper.load(applicationContext)
 
         registerBattery()
 
@@ -755,7 +762,7 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
                 bionicReading = viewModel.bionicReading,
                 isTextSelectable = viewModel.isTextSelectable,
                 verticalPadding = viewModel.textVerticalPadding,
-                highlightPokemon = viewModel.highlightPokemon,
+                highlightCharacters = viewModel.highlightCharacters,
 
             ).also { config ->
                 updateOtherTextConfig(config)
@@ -807,8 +814,8 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
                 updateTextAdapterConfig()
             }
         }
-        observe(viewModel.highlightPokemonLive) { color ->
-            if (textAdapter.changePokemonHighlight(color)) {
+        observe(viewModel.highlightCharactersLive) { color ->
+            if (textAdapter.changeHighlightCharacters(color)) {
                 updateTextAdapterConfig()
             }
         }
@@ -1584,6 +1591,10 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
 
                     openReplaceWordsDialog()
                 }
+                characterSourcesScreen.setOnClickListener {
+                    bottomSheetDialog.dismiss()
+                    openCharacterSourcesDialog()
+                }
 
                 readSettingsScrollVol.isChecked = viewModel.scrollWithVolume
                 readSettingsScrollVol.setOnCheckedChangeListener { _, isChecked ->
@@ -1603,9 +1614,13 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
                     viewModel.bionicReading = isChecked
                 }
 
-                readSettingsShowPokemonHighlight.isChecked = viewModel.highlightPokemon
-                readSettingsShowPokemonHighlight.setOnCheckedChangeListener { _, isChecked ->
-                    viewModel.highlightPokemon = isChecked
+                readSettingsShowCharacterHighlight.isChecked = viewModel.highlightCharacters
+                readSettingsShowCharacterHighlight.setOnCheckedChangeListener { _, isChecked ->
+                    viewModel.highlightCharacters = isChecked
+                    if (isChecked && CharacterStore.loadConfig(applicationContext, viewModel.characterKey).series.isEmpty()) {
+                        bottomSheetDialog.dismiss()
+                        openCharacterSourcesDialog()
+                    }
                 }
 
                 readSettingsIsTextSelectable.isChecked = viewModel.isTextSelectable
