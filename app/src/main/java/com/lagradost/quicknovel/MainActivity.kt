@@ -84,6 +84,8 @@ import kotlin.reflect.KClass
 import androidx.core.content.edit
 import com.lagradost.cloudstream4.AppSettings
 import com.lagradost.quicknovel.LibraryHelper.setLibraryBooks
+import androidx.core.view.size
+import androidx.core.view.get
 
 class MainActivity : AppCompatActivity() {
     companion object {
@@ -330,7 +332,8 @@ class MainActivity : AppCompatActivity() {
         val options = builder.build()
         return try {
             navController.navigate(item.itemId, null, options)
-            navController.currentDestination?.matchDestination(item.itemId) == true
+            //navController.currentDestination?.matchDestination(item.itemId) == true
+            true
         } catch (e: IllegalArgumentException) {
             false
         }
@@ -538,7 +541,17 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
     }
 
-
+    private fun syncNavBarSelection(destination: NavDestination) {
+        val navView = binding?.navView ?: return
+        val menu = navView.menu
+        for (i in 0 until menu.size) {
+            val item = menu[i]
+            if (destination.matchDestination(item.itemId)) {
+                if (!item.isChecked) item.isChecked = true
+                break
+            }
+        }
+    }
     private fun updateNavBar(destination: NavDestination) {
         //this.hideKeyboard()
 
@@ -554,6 +567,7 @@ class MainActivity : AppCompatActivity() {
         binding?.apply {
             navView.isVisible = isNavVisible
         }
+        syncNavBarSelection(destination)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

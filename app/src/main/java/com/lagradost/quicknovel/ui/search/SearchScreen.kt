@@ -4,8 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -113,8 +111,12 @@ object SearchScreen : Screen {
 fun SearchScreen(state: HomeViewModelState, action: (HomeAction) -> Unit) {
     ShowDialog(state.filterLanguages, state.isConfigureShow, action)
     BackHandler(state.isQueryOpen) {
+        //Log.d("SearchDebug", "BackHandler fired -> CloseQuery")
         action(HomeAction.CloseQuery)
     }
+//    LaunchedEffect(state.isQueryOpen, state.isLoading) {
+//        Log.d("SearchDebug", "UI state: isQueryOpen=${state.isQueryOpen} isLoading=${state.isLoading} rows=${state.searchRows.size}")
+//    }
 
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(snapAnimationSpec = null)
     val listState = rememberLazyGridState()
@@ -144,6 +146,7 @@ fun SearchScreen(state: HomeViewModelState, action: (HomeAction) -> Unit) {
                 onQueryChange = { _ ->
                 },
                 onSearch = { query ->
+                    //Log.d("SearchDebug", "SearchBar onSearch fired: '$query'")
                     action(HomeAction.Search(query))
                 },
                 trailingIcon = {

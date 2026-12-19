@@ -306,9 +306,15 @@ open class WuxiaBoxAPI : MainAPI() {
                 val cover = element.selectFirst("img")?.let {
                     it.attr("data-src").ifBlank { it.attr("src") }
                 }
+                val chapterCount = element.selectFirst(".novel-stats:has(i.material-icons:contains(book))")
+                    ?.text()
+                    ?.replace("book", "")
+                    ?.trim()
+                    ?.substringBefore(" ")
 
                 newSearchResponse(title, href) {
                     posterUrl = fixUrlNull(cover)
+                    totalChapterCount=chapterCount
                 }
         }
     }

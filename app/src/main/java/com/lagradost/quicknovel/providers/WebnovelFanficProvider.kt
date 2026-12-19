@@ -1,8 +1,7 @@
 package com.lagradost.quicknovel.providers
 
-import android.net.Uri
+
 import android.util.Log
-import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.quicknovel.ChapterData
 import com.lagradost.quicknovel.CommonActivity.showToast
 import com.lagradost.quicknovel.ErrorLoadingException
@@ -18,24 +17,49 @@ import com.lagradost.quicknovel.SearchResponse
 import com.lagradost.quicknovel.UserReview
 import com.lagradost.quicknovel.fixUrl
 import com.lagradost.quicknovel.fixUrlNull
-import com.lagradost.quicknovel.newChapterData
 import com.lagradost.quicknovel.newReview
 import com.lagradost.quicknovel.newSearchResponse
 import com.lagradost.quicknovel.newStreamResponse
-import com.lagradost.quicknovel.providers.NovelFireAPI.AjaxChapterRoot
-import com.lagradost.quicknovel.setStatus
-import com.lagradost.quicknovel.util.AppUtils.toJson
 import com.lagradost.quicknovel.utils.SessionCookieProvider
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.jsoup.Jsoup
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 import org.json.JSONObject
 import org.jsoup.select.Elements
-import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlin.time.Duration.Companion.milliseconds
 
+private val httpClient = OkHttpClient.Builder()
+    .connectTimeout(8, TimeUnit.SECONDS)
+    .readTimeout(8, TimeUnit.SECONDS)
+    .callTimeout(10, TimeUnit.SECONDS)
+    .build()
+
+/** Cancellable version of execute(): cancelling the coroutine cancels the HTTP call */
+private suspend fun Call.awaitResponse(): Response = suspendCancellableCoroutine { cont ->
+    cont.invokeOnCancellation { runCatching { cancel() } }
+    enqueue(object : Callback {
+        override fun onFailure(call: Call, e: IOException) {
+            if (cont.isActive) cont.resumeWithException(e)
+        }
+
+        override fun onResponse(call: Call, response: Response) {
+            if (cont.isActive) cont.resume(response) else response.close()
+        }
+    })
+}
 private var cachedCookies: String? = null
 private var cachedCsrfToken: String? = null
 
@@ -429,7 +453,7 @@ open class WebnovelFanficAPI : MainAPI(){
         Log.e("WEBNOVEL","Current Page: ${lastLoadedPage}")
         return results
     }
-    private fun fetchSearchPage(encodedQuery: String, pageIndex: Int,Retry:Boolean=false): Pair<List<SearchResponse>, Boolean> {
+    private suspend fun fetchSearchPage(encodedQuery: String, pageIndex: Int, Retry: Boolean = false): Pair<List<SearchResponse>, Boolean> {
         val url = "$mainUrl/go/pcm/search/result?_csrfToken=$cachedCsrfToken&pageIndex=$pageIndex&type=fanfic&keywords=$encodedQuery"
 
         val request = Request.Builder()
@@ -440,8 +464,9 @@ open class WebnovelFanficAPI : MainAPI(){
             .addHeader("Cookie", cachedCookies!!)
             .build()
 
-        val response = OkHttpClient().newCall(request).execute()
-        val body = response.body?.string() ?: return Pair(emptyList(), true)
+        val body = httpClient.newCall(request).awaitResponse().use { response ->
+            withContext(Dispatchers.IO) { response.body?.string() }
+        } ?: return Pair(emptyList(), true)
 
         if(!body.startsWith("{") || body.startsWith("<!DOCTYPE"))
         {
@@ -453,7 +478,7 @@ open class WebnovelFanficAPI : MainAPI(){
             else
             {
                 Log.e("WEBNOVEL", "Non-JSON response detected, Retrying Once after 3 second.")
-                Thread.sleep(3000)
+                delay(3000.milliseconds)
                 return  fetchSearchPage(encodedQuery,pageIndex,true)
             }
         }

@@ -43,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -270,6 +271,19 @@ fun SearchResponseRow(
                 .padding(10.dp)
                 .weight(1.0f)
         ) {
+            if (response.id != null && !response.apiName.isNullOrBlank()) {
+                Text(
+                    text = response.apiName,
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .rounded()
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.85f))
+                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                )
+            }
             val InLibrary=response.bookReadStatus
             if(InLibrary != null && InLibrary != "NONE") {
                 Text(
@@ -342,20 +356,7 @@ fun SearchResponseRow(
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
-            if (!response.apiName.isNullOrBlank()) {
-                Text(
-                    text = response.apiName,
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .rounded()
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.85f))
-                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                )
-            }
-            if (!response.totalChapterCount.isNullOrBlank()) {
+            if (!response.totalChapterCount.isNullOrBlank()&& !response.totalChapterCount.equals("0")) {
                 Text(
                     text = "${response.totalChapterCount} Chapters",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -600,13 +601,13 @@ fun SearchResponseItem(
                         )
                     }
                 }
-                if (!response.totalChapterCount.isNullOrBlank()) {
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ){
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(MaterialTheme.padding.extraSmall),
+                    verticalAlignment = Alignment.Top
+                ){
+                    if (!response.totalChapterCount.isNullOrBlank() && !response.totalChapterCount.equals("0")) {
                         Text(
                             text = "${response.totalChapterCount} Ch",
                             color = Color.White,
@@ -621,25 +622,30 @@ fun SearchResponseItem(
                                 .background(Color.Black.copy(alpha = 0.6f))
                                 .padding(4.dp)
                         )
-                    }
-                }
-
-                when (response.slopStatus) {
-                    SlopStatus.AiAssisted, SlopStatus.AiGenerated -> {
-                        Text(
-                            text = "AI",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.background,
-                            modifier = Modifier
-                                .padding(MaterialTheme.padding.extraSmall)
-                                .rounded()
-                                .background(color = MaterialTheme.colorScheme.onBackground)
-                                .padding(5.dp)
-                        )
+                        Spacer(modifier = Modifier.weight(1f))
                     }
 
-                    else -> {
+                    when (response.slopStatus) {
+                        SlopStatus.AiAssisted, SlopStatus.AiGenerated -> {
+                            Text(
+                                text = "AI",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.background,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.onBackground, RoundedCornerShape(8.dp))
+                                    .border(
+                                        width = 1.dp,
+                                        color = MaterialTheme.colorScheme.background.copy(alpha = 0.7f),
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                    .padding(5.dp)
+                            )
+                        }
 
+                        else -> {
+
+                        }
                     }
                 }
             }
@@ -696,7 +702,7 @@ fun SearchResponseItem(
             }
         }
 
-        if (!response.apiName.isNullOrBlank()) {
+        if (response.id != null && !response.apiName.isNullOrBlank()) {
             Text(
                 text = response.apiName,
                 color = Color.White,

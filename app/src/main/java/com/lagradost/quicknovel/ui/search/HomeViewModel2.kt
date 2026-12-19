@@ -27,6 +27,14 @@ import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Immutable
 data class HomeViewModelState(
@@ -156,8 +164,10 @@ class HomeViewModel2 : ViewModel(),
                 }
             }
 
-            HomeAction.CloseQuery -> updateState {
-                copy(isQueryOpen = false)
+            HomeAction.CloseQuery -> {
+                searchId++
+                searchJob?.cancel()
+                updateState { copy(isQueryOpen = false, isLoading = false) }
             }
 
             is HomeAction.ResultAction -> {
@@ -181,46 +191,71 @@ class HomeViewModel2 : ViewModel(),
     private fun resultAction(action: SearchResponseAction) {
         action.doAction()
     }
+    private val providerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var searchJob: Job? = null
+    @Volatile
+    private var searchId = 0
 
-    val searchQuery = SingleActiveQuery(Dispatchers.IO)
+    override fun onCleared() {
+        providerScope.cancel()
+        super.onCleared()
+    }
 
-    private fun search(query: String) = viewModelScope.launch {
-        searchQuery.launch {
-            val state = state.value
-            val searchApis = filterApis(state.allApis, state.filterNames, state.filterLanguages)
-            searchQuery(query, searchApis)
+    private fun search(query: String) {
+        val id = ++searchId              // invalidates any older search
+        searchJob?.cancel()              // cancel, but do NOT wait for it
+        updateState { copy(isQueryOpen = true, isLoading = true, searchRows = persistentListOf()) }
+
+        searchJob = viewModelScope.launch {
+            val s = state.value
+            val apis = filterApis(s.allApis, s.filterNames, s.filterLanguages)
+            //Log.d(TAG, "search #$id START '$query' with ${apis.size} providers")
+            coroutineScope {
+                for (api in apis) {
+                    launch { searchProvider(id, query, api) }
+                }
+            }
+            if (id == searchId) {
+                updateState { copy(isLoading = false) }
+                //Log.d(TAG, "search #$id COMPLETE")
+            }
         }
     }
 
-    private suspend fun searchQuery(query: String, apis: ImmutableList<MainAPI>) {
-        updateState {
-            copy(
-                isQueryOpen = true,
-                isLoading = true,
-                searchRows = persistentListOf()
-            )
+    private suspend fun searchProvider(id: Int, query: String, api: MainAPI) {
+        val t0 = System.currentTimeMillis()
+        // Runs in its own scope so a provider that ignores cancellation can't block the search
+        val deferred = providerScope.async { APIRepository(api).searchResult(query) }
+
+        val finished = try {
+            withTimeoutOrNull(12_000L.milliseconds) { deferred.await() }
+        } catch (e: CancellationException) {
+            deferred.cancel()            // abandon it, don't join
+            throw e
         }
-        apis.cmap { api ->
-            APIRepository(api).searchResult(query).onSuccess { value ->
-                val row = SearchRow(name = api.name, items = value.toImmutableList())
-                updateState {
-                    if (value.isEmpty()) {
-                        copy(searchRows = searchRows.adding(row))
-                    } else {
-                        val hasResults = searchRows.count { it.items.isNotEmpty() }
-                        copy(searchRows = searchRows.addingAt(hasResults, row))
-                    }
-                }
-            }.onFailure { error ->
-                if (error is CancellationException) return@onFailure
-                val row = SearchRow(name = api.name, error = error)
-                updateState {
+        val result = finished ?: run {
+            deferred.cancel()
+            //Log.w(TAG, "  [${api.name}] timed out, abandoning")
+            Result.failure(Exception("Timed out after 12s"))
+        }
+
+        if (id != searchId) return       // stale search, drop its result
+
+        result.onSuccess { value ->
+            //Log.d(TAG, "  [${api.name}] success: ${value.size} items in ${System.currentTimeMillis() - t0}ms")
+            val row = SearchRow(name = api.name, items = value.toImmutableList())
+            updateState {
+                if (value.isEmpty()) {
                     copy(searchRows = searchRows.adding(row))
+                } else {
+                    val hasResults = searchRows.count { it.items.isNotEmpty() }
+                    copy(searchRows = searchRows.addingAt(hasResults, row))
                 }
             }
-        }
-        updateState {
-            copy(isLoading = false)
+        }.onFailure { error ->
+            //Log.e(TAG, "  [${api.name}] FAILED: ${error::class.java.simpleName}: ${error.message}")
+            val row = SearchRow(name = api.name, error = error)
+            updateState { copy(searchRows = searchRows.adding(row)) }
         }
     }
 }

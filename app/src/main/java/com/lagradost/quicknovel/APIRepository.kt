@@ -211,6 +211,11 @@ class APIRepository(val api: MainAPI) {
         response
             ?.map(ImmutableSearchResponse::from)
             ?: throw ErrorLoadingException("No data")
+    }.onFailure { error ->
+        if (error is kotlin.coroutines.cancellation.CancellationException) {
+            android.util.Log.d("SearchDebug", "  [${api.name}] searchResult: rethrowing cancellation")
+            throw error
+        }
     }
 
     suspend fun loadMainPageResult(

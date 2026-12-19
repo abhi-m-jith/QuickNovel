@@ -129,13 +129,16 @@ open class LibReadAPI : FreewebnovelAPI() {
 
         return document.select("div.li-row > div.li > div.con").mapNotNull { h ->
             val h3 = h.selectFirst("div.txt > h3.tit > a") ?: return@mapNotNull null
-
+            val chapterCount = h.selectFirst("div.item:nth-child(3) span.s1")
+                ?.text()
+                ?.substringBefore(" ")
             newSearchResponse(
                 name = h3.attr("title") ?: return@mapNotNull null,
                 url = h3.attr("href") ?: return@mapNotNull null
             ) {
                 posterUrl = fixUrlNull(h.selectFirst("div.pic img")?.attr("src"))
                 //latestChapter = h.select("div.item")[2].selectFirst("> div > a")?.text()
+                totalChapterCount=chapterCount
             }
         }
     }
