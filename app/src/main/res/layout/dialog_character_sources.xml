@@ -63,6 +63,13 @@
                 app:singleSelection="true">
 
                 <com.google.android.material.chip.Chip
+                    android:id="@+id/cat_pokedex"
+                    style="@style/Widget.MaterialComponents.Chip.Choice"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Pokédex" />
+
+                <com.google.android.material.chip.Chip
                     android:id="@+id/cat_anime"
                     style="@style/Widget.MaterialComponents.Chip.Choice"
                     android:layout_width="wrap_content"
@@ -90,6 +97,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Game of Thrones" />
+
             </com.google.android.material.chip.ChipGroup>
         </HorizontalScrollView>
 

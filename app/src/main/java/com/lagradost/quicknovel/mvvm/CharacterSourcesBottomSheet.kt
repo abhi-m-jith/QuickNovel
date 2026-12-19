@@ -46,7 +46,8 @@ class CharacterSourcesBottomSheet : BottomSheetDialogFragment() {
         ANIME(R.id.cat_anime, "Search anime / manga", null),
         MARVEL(R.id.cat_marvel, "", setOf(-1)),
         DC(R.id.cat_dc, "", setOf(-3)),
-        GOT(R.id.cat_got, "", setOf(-4))
+        GOT(R.id.cat_got, "", setOf(-4)),
+        POKEDEX(R.id.cat_pokedex, "", setOf(-5))
     }
 
     private val readViewModel: ReadActivityViewModel by activityViewModels()

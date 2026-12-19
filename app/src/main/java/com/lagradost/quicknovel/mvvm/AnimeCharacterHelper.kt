@@ -41,7 +41,7 @@ object AnimeCharacterHelper {
             Log.d(TAG, "Already loaded for this book. Skipping.")
             return
         }
-
+        val common = CommonWords.get(context)
         val cfg = CharacterStore.loadConfig(context, bookKey)
 
         val hasPokemon = cfg.series.any { it.isPokemon() }
@@ -49,29 +49,42 @@ object AnimeCharacterHelper {
         if (hasPokemon) PokedexHelper.load(context)
         usePokedex = hasPokemon
 
-        val all = cfg.series.flatMap { s ->
-
+        // (character, comes from a local preset?)  <- must be pairs, not plain characters
+        val all: List<Pair<AnimeCharacter, Boolean>> = cfg.series.flatMap { s ->
             val characters = if (strict) {
                 CharacterStore.seriesCharacters(context, s)
             } else {
-                runCatching {
-                    CharacterStore.seriesCharacters(context, s)
-                }.onFailure {
-                    Log.e(TAG, "Failed fetching series: $s", it)
-                }.getOrDefault(emptyList())
+                runCatching { CharacterStore.seriesCharacters(context, s) }
+                    .onFailure { Log.e(TAG, "Failed fetching series: $s", it) }
+                    .getOrDefault(emptyList())
             }
-            characters
+            val local = LocalCharacterSource.isLocal(s)
+            characters.map { it to local }
+        }
+
+        // how many different characters claim each one-word name (AniList only)
+        val claims = HashMap<String, MutableSet<Int>>()
+        all.forEach { (c, isLocal) ->
+            if (isLocal) return@forEach
+            expandedNames(c.names).forEach { name ->
+                val key = name.trim().lowercase()
+                if (' ' !in key) claims.getOrPut(key) { mutableSetOf() }.add(c.id)
+            }
         }
 
         val m = HashMap<String, AnimeCharacter>()
 
-        all.forEach { c ->
+        all.forEach { (c, isLocal) ->
+            val fullKey = c.names.firstOrNull()?.trim()?.lowercase()
             expandedNames(c.names).forEach { name ->
                 val key = name.trim().lowercase()
-                val previous = m[key]
-                if (previous == null) {
-                    m[key] = c
+                if (!isLocal && ' ' !in key) {
+                    // shared by several characters (Uchiha, Hokage): ambiguous
+                    if ((claims[key]?.size ?: 0) > 1) return@forEach
+                    // everyday word that isn't the character's whole name (Rock, Fox)
+                    if (key != fullKey && CommonWords.isCommon(key, common)) return@forEach
                 }
+                if (m[key] == null) m[key] = c
             }
         }
 
@@ -83,6 +96,12 @@ object AnimeCharacterHelper {
         "miss", "lord", "lady", "sir", "king", "queen",
         "prince", "princess", "master", "sensei", "officer"
     )
+
+    fun SeriesInfo.isPokemon(): Boolean {
+        if (id == LocalCharacterSource.POKEDEX_ID) return true
+        val t = title.lowercase()
+        return "pokémon" in t || "pokemon" in t || "pocket monsters" in t
+    }
 
     fun find(story: String): List<CharacterMatch> {
         val lookup = map

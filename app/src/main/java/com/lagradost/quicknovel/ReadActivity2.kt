@@ -461,6 +461,7 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
     var currentScroll: Int = 0
 
     private var readSettingsBottomSheet: BottomSheetDialog? = null
+    private var CharacterBottomSheet: BottomSheetDialog? = null
 
     private fun updateTTSLine(line: TTSHelper.TTSLine?, depth: Int = 0) {
         // update the visual component
@@ -718,7 +719,7 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
 
 
     private fun openReplaceWordsDialog() {
-        ReplaceWordsBottomSheet.newInstance(bookId)
+        ReplaceWordsBottomSheet.newInstance(viewModel.book.id.toString())
             .show(supportFragmentManager, "ReplaceWordsBottomSheet")
         val bottomSheetDialog = BottomSheetDialog(this)
         readSettingsBottomSheet = bottomSheetDialog
@@ -728,10 +729,12 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
         CharacterSourcesBottomSheet
             .newInstance(viewModel.characterKey, viewModel.book.title())
             .show(supportFragmentManager, "CharacterSourcesBottomSheet")
+        val bottomSheetDialog = BottomSheetDialog(this)
+        CharacterBottomSheet = bottomSheetDialog
     }
 
 
-    private val bookId= BookHelper.current_book_ID
+
 
 
 
@@ -1592,7 +1595,9 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
                     openReplaceWordsDialog()
                 }
                 characterSourcesScreen.setOnClickListener {
-                    bottomSheetDialog.dismiss()
+                    CharacterBottomSheet?.dismiss()
+                    CharacterBottomSheet= null
+
                     openCharacterSourcesDialog()
                 }
 

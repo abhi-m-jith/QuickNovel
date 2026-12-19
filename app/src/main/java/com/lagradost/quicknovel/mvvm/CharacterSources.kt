@@ -23,11 +23,7 @@ data class SeriesInfo(
     val format: String?
 )
 
-/** Pokémon series also get the Pokédex for creature names. */
-fun SeriesInfo.isPokemon(): Boolean {
-    val t = title.lowercase()
-    return "pokémon" in t || "pokemon" in t || "pocket monsters" in t
-}
+
 
 class BookCharacterConfig(
     val series: MutableList<SeriesInfo> = mutableListOf()
@@ -106,7 +102,9 @@ object AniListApi {
             val alternatives = n.optJSONArray(key) ?: return@forEach
 
             for (i in 0 until alternatives.length()) {
-                addName(alternatives.optString(i).takeIf { it != "null" })
+                val alt = alternatives.optString(i).takeIf { it != "null" }?.trim() ?: continue
+                //addName(alternatives.optString(i).takeIf { it != "null" })
+                if (' ' in alt) addName(alt)
             }
         }
 
@@ -173,7 +171,7 @@ object CharacterStore {
 
     // "series2_" instead of "series_": older cached lists used the previous name rules,
     // so this forces a one-time refetch. Bump the number again if name rules change.
-    private fun seriesFile(c: Context, id: Int) = File(dir(c), "series3_$id.json")
+    private fun seriesFile(c: Context, id: Int) = File(dir(c), "series4_$id.json")
 
     private fun AnimeCharacter.toJson() = JSONObject()
         .put("id", id)
@@ -214,6 +212,7 @@ object CharacterStore {
 
     /** Cached on disk after the first fetch. Blocking: call on Dispatchers.IO. */
     fun seriesCharacters(c: Context, s: SeriesInfo): List<AnimeCharacter> {
+        if (LocalCharacterSource.isPokedex(s)) return emptyList()
         if (LocalCharacterSource.isLocal(s)) return LocalCharacterSource.load(c, s)
 
         val f = seriesFile(c, s.id)

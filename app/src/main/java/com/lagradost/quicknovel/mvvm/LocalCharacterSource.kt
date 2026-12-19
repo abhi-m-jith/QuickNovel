@@ -35,6 +35,10 @@ object LocalCharacterSource {
     /** Fandom image width in px. 0 = use the URL as-is. Full-size comic covers can be several MB. */
     private const val IMAGE_WIDTH = 0
 
+    const val POKEDEX_ID = -5
+
+    fun isPokedex(s: SeriesInfo) = s.id == POKEDEX_ID
+
     val presets = listOf(
         LocalPreset(-1, "Marvel", "marvel", "MARVEL", dropGivenNames = true),
         LocalPreset(-3, "DC", "dc", "DC", dropGivenNames = true),
@@ -55,26 +59,20 @@ object LocalCharacterSource {
     )
 
     /** Words too common to be a character on their own ("It", "Will", "Black", "Captain"...). */
-    private val COMMON_WORDS = """
-        it you them more other will don now one two three four five six seven eight nine ten
-        black white red blue green grey gray dark light yellow orange purple pink silver gold golden
-        boy girl man woman men women child baby kid king queen prince princess lord lady sir miss
-        mrs mister doctor captain master professor agent officer general colonel major sergeant
-        commander director chief detective inspector judge mayor senator president emperor empress
-        knight father mother brother sister son daughter uncle aunt friend enemy stranger hero
-        villain monster demon angel devil god goddess ghost spirit guard soldier sage elder
-        death life love hope faith grace mercy rose star stone wolf bear lion tiger fire ice snow
-        night day sun moon sky sea river mountain north south east west long short big little small
-        great good new old high low first last next some any all none each every both many much few
-        another such same own just only even still also then than that this these those with from
-        into over under about after before again against between through during without within
-        while where when which what who whom whose why how because since until though although
-        however maybe perhaps always never often sometimes today tomorrow yesterday here there
-        everyone someone anyone nobody everybody something nothing everything anything yes not nor
-        but and for the can may must shall should would could might did does done have has had been
-        being are was were his her him she they we us our your their mine yours hers ours theirs
-        sorry please thanks welcome hello goodbye
-    """.trimIndent().split(Regex("\\s+")).toSet()
+    @Volatile private var commonCache: Set<String>? = null
+
+    private fun commonWords(context: Context): Set<String> =
+        commonCache ?: synchronized(this) {
+            commonCache ?: loadCommonWords(context).also { commonCache = it }
+        }
+
+    private fun loadCommonWords(context: Context): Set<String> {
+        val id = context.resources.getIdentifier("common_words_all", "raw", context.packageName)
+        check(id != 0) { "Missing res/raw/common_words_all.txt (name must be lowercase)" }
+        return context.resources.openRawResource(id).bufferedReader().useLines { lines ->
+            lines.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toHashSet()
+        }
+    }
 
     /** Common English given names, dropped as ONE-WORD entries when dropGivenNames is true. */
     private val GIVEN_NAMES = """
@@ -130,8 +128,13 @@ object LocalCharacterSource {
 
     fun isLocal(s: SeriesInfo) = s.id < 0
 
-    fun seriesFor(ids: Set<Int>): List<SeriesInfo> =
-        presets.filter { it.id in ids }.map { SeriesInfo(it.id, it.title, null, "Local list") }
+    fun seriesFor(ids: Set<Int>): List<SeriesInfo> {
+        val list = presets.filter { it.id in ids }
+            .map { SeriesInfo(it.id, it.title, null, "Local list") }
+        return if (POKEDEX_ID in ids) {
+            list + SeriesInfo(POKEDEX_ID, "Pokédex", null, "Local list")
+        } else list
+    }
 
     private class Raw(val id: Int, val name: String, val image: String, val aliases: List<String>)
     private val cache =
@@ -150,6 +153,7 @@ object LocalCharacterSource {
         cache[s.id]?.get()?.let { return it }
 
         val p = presets.firstOrNull { it.id == s.id } ?: error("Unknown series ${s.title}")
+        val common = commonWords(context)
 
         val resId = context.resources.getIdentifier(p.rawName, "raw", context.packageName)
         check(resId != 0) { "Missing res/raw/${p.rawName}.json (name must be lowercase)" }
@@ -159,7 +163,7 @@ object LocalCharacterSource {
         }
 
         // 1) clean names, 2) unparenthesised pages win name collisions
-        val entries = raws.mapNotNull { r -> toEntry(r, p) }
+        val entries = raws.mapNotNull { r -> toEntry(r, p,common) }
             .sortedBy { it.hadParen }                       // stable: keeps file order otherwise
         val seen = HashSet<String>()
         val unique = entries.filter { seen.add(it.name.lowercase()) }
@@ -185,7 +189,7 @@ object LocalCharacterSource {
             if (words.size >= 2 && !looksLikeGroup) {
                 for (w in listOf(words.first(), words.last())) {
                     val k = w.lowercase()
-                    if (w.length >= 4 && k !in STOP && k !in COMMON_WORDS &&
+                    if (w.length >= 4 && k !in STOP && k !in common &&
                         !(p.dropGivenNames && k in GIVEN_NAMES) &&
                         wordCount[k] == 1
                     ) names.add(w)
@@ -198,7 +202,7 @@ object LocalCharacterSource {
         return out
     }
 
-    private fun toEntry(r: Raw, p: LocalPreset): Entry? {
+    private fun toEntry(r: Raw, p: LocalPreset, common: Set<String>): Entry? {
         var n = r.name.trim()
         if (n.isEmpty() || r.image.isBlank()) return null
         if ('/' in n) return null            // subpages / variants: "Character Index/B", "X (Earth-1)/Sandbox"
@@ -215,7 +219,7 @@ object LocalCharacterSource {
         val k = n.lowercase()
         if (!n.contains(' ')) {
             if (n.length < 3) return null
-            if (k in COMMON_WORDS) return null
+            if (k in common) return null
             if (p.dropGivenNames && k in GIVEN_NAMES) return null
         }
         return Entry(r.id, n, r.image.trim(), r.aliases, hadParen)

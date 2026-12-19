@@ -8,31 +8,62 @@ import com.lagradost.quicknovel.utils.WebViewPool
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import org.jsoup.Jsoup
 import java.io.File
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import kotlin.collections.set
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlin.math.log10
 import kotlin.text.toIntOrNull
 
-private val tagCache = mutableMapOf<Int, Long>()
+// FIX: thread-safe map (was a plain mutableMapOf used from several threads)
+private val tagCache = ConcurrentHashMap<Int, Long>()
 
 // Cache to store chapters per novelCode in-session
 private val chapterListCache = LruCache<Int, List<ChapterData>>(20) // Cache up to 20 novels' chapters
 
 private val novelLastUpdated = LruCache<Int, String>(50) // Cache last updated date per novelCode
 
+// FIX: shared client with real timeouts for the reviews request
+private val mvlHttpClient = OkHttpClient.Builder()
+    .connectTimeout(8, TimeUnit.SECONDS)
+    .readTimeout(8, TimeUnit.SECONDS)
+    .callTimeout(10, TimeUnit.SECONDS)
+    .build()
 
+/** Cancellable version of execute(): cancelling the coroutine cancels the HTTP call */
+private suspend fun Call.awaitMvlResponse(): Response = suspendCancellableCoroutine { cont ->
+    cont.invokeOnCancellation { runCatching { cancel() } }
+    enqueue(object : Callback {
+        override fun onFailure(call: Call, e: IOException) {
+            if (cont.isActive) cont.resumeWithException(e)
+        }
+
+        override fun onResponse(call: Call, response: Response) {
+            if (cont.isActive) cont.resume(response) else response.close()
+        }
+    })
+}
 
 fun parseJsonArray(response: String): List<Map<String, Any>> {
     val resultList = mutableListOf<Map<String, Any>>()
@@ -79,6 +110,14 @@ class LruCache<K, V>(private val maxSize: Int) : LinkedHashMap<K, V>(maxSize, 0.
     }
 }
 
+/** FIX: the cache and API store arrays as JSONArray, so a plain `as? List<*>` never matched */
+private fun Any?.asStringList(): List<String> = when (this) {
+    is List<*> -> filterIsInstance<String>()
+    is JSONArray -> List(length()) { i -> optString(i) }
+    is String -> split(",", "·", ";").map { it.trim() }
+    else -> emptyList()
+}
+
 object MvlEmpyrProvider : MvlEmpyrAPI()
 
 open class MvlEmpyrAPI : MainAPI(){
@@ -95,7 +134,13 @@ open class MvlEmpyrAPI : MainAPI(){
     private val chapterApiURL = "https://www.mvlempyr.com/chapter/"
 
     private val commentsUrl="https://mvl-comments.mvlempyr.com/api/embed/comments"
+
+    // FIX: written from a background coroutine and read from search threads
+    @Volatile
     private var fullNovelList: List<Map<String, Any>> = emptyList()
+
+    // FIX: stops a search and a main-page load from downloading the list twice
+    private val loadMutex = Mutex()
 
     override val orderBys = listOf(
         "New" to "new",
@@ -152,6 +197,7 @@ open class MvlEmpyrAPI : MainAPI(){
         "Hiatus" to "Hiatus"
     )
 
+    @Volatile
     private var isLoadingRemaining = false
 
     fun saveFullNovelListCache(list: List<Map<String, Any>>) {
@@ -161,30 +207,41 @@ open class MvlEmpyrAPI : MainAPI(){
             jsonArray.put(jsonObject)
         }
 
+        // FIX: write to a temp file and rename, so a reader never sees a half-written file
         val file = File(MainActivity.context.filesDir, "full_novel_list.json")
-        file.writeText(jsonArray.toString())
+        val tmp = File(MainActivity.context.filesDir, "full_novel_list.json.tmp")
+        tmp.writeText(jsonArray.toString())
+        tmp.renameTo(file)
     }
+
     fun loadFullNovelListCache(): List<Map<String, Any>> {
         val file = File(MainActivity.context.filesDir, "full_novel_list.json")
         if (!file.exists()) return emptyList()
 
-        val resultList = mutableListOf<Map<String, Any>>()
-        val jsonArray = JSONArray(file.readText())
+        return try {
+            val resultList = mutableListOf<Map<String, Any>>()
+            val jsonArray = JSONArray(file.readText())
 
-        for (i in 0 until jsonArray.length()) {
-            val jsonObject = jsonArray.getJSONObject(i)
-            val map = mutableMapOf<String, Any>()
+            for (i in 0 until jsonArray.length()) {
+                val jsonObject = jsonArray.getJSONObject(i)
+                val map = mutableMapOf<String, Any>()
 
-            val keys = jsonObject.keys()
-            while (keys.hasNext()) {
-                val key = keys.next()
-                map[key] = jsonObject.get(key)
+                val keys = jsonObject.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    map[key] = jsonObject.get(key)
+                }
+                resultList.add(map)
             }
-            resultList.add(map)
-        }
 
-        return resultList
+            resultList
+        } catch (e: Exception) {
+            // FIX: a corrupt cache file now falls back to a fresh download instead of crashing
+            Log.e("MVLEmpyrProvider", "Failed to read novel cache", e)
+            emptyList()
+        }
     }
+
     fun isCacheValid(): Boolean {
         val file = File(MainActivity.context.filesDir, "full_novel_list.json")
         return file.exists() && (System.currentTimeMillis() - file.lastModified() < 24 * 60 * 60 * 1000L)
@@ -193,37 +250,46 @@ open class MvlEmpyrAPI : MainAPI(){
     suspend fun ensureFullNovelListLoaded() {
         if (fullNovelList.isNotEmpty()) return
 
-        if (isCacheValid()) {
-            //Log.d("MVLEmpyrProvider", "Loading fullNovelList from cache")
-            fullNovelList = loadFullNovelListCache()
-        } else {
-            // Log.d("MVLEmpyrProvider", "Fetching fullNovelList from API")
-            // Log.d("MVLEmpyrProvider", "${apiUrl}per_page=10000")
+        loadMutex.withLock {
+            // Another caller may have finished loading while we waited for the lock
+            if (fullNovelList.isNotEmpty()) return
+
+            if (isCacheValid()) {
+                val cached = loadFullNovelListCache()
+                if (cached.isNotEmpty()) {
+                    fullNovelList = cached
+                    return
+                }
+            }
+
             val response = app.get("${apiUrl}per_page=200", timeout = 60).body.string()
 
             val initialList = parseJsonArray(response)
             fullNovelList = initialList
 
-            saveFullNovelListCache(fullNovelList)
+            // FIX: do NOT save the partial 200-item list here. Saving it made the cache look
+            // valid for 24h even if the full download below failed. Only the full list is cached.
+
             // Fetch remaining in the background
             fetchRemainingFullNovelListInBackground(initialList.size)
         }
-        //Log.d("MVLEmpyrProvider","${fullNovelList.size}")
     }
 
     suspend fun LoadAllNovelsNow()
     {
         if (isCacheValid()) {
-            //Log.d("MVLEmpyrProvider", "Loading fullNovelList from cache")
-            fullNovelList = loadFullNovelListCache()
+            val cached = loadFullNovelListCache()
+            if (cached.isNotEmpty()) {
+                fullNovelList = cached
+                return
+            }
         }
-        else{
-            val totalUrl = "${apiUrl}per_page=15000"
-            val response = app.get(totalUrl, timeout = 60).body.string()
-            val fullList = parseJsonArray(response)
-            fullNovelList = fullList
-            saveFullNovelListCache(fullNovelList)
-        }
+
+        val totalUrl = "${apiUrl}per_page=15000"
+        val response = app.get(totalUrl, timeout = 60).body.string()
+        val fullList = parseJsonArray(response)
+        fullNovelList = fullList
+        saveFullNovelListCache(fullNovelList)
     }
 
     private fun fetchRemainingFullNovelListInBackground(alreadyFetched: Int) {
@@ -240,6 +306,7 @@ open class MvlEmpyrAPI : MainAPI(){
                 if (fullList.size > alreadyFetched) {
                     fullNovelList = fullList
                     saveFullNovelListCache(fullNovelList)
+                    Log.d("MVLEmpyrProvider", "Novels Fully loaded")
                     // Optionally notify the UI (e.g., via LiveData or callback)
                 }
             } catch (e: Exception) {
@@ -280,20 +347,14 @@ open class MvlEmpyrAPI : MainAPI(){
 
             // Genre filtering
             if (!genre.isNullOrEmpty() && !genre.equals("all", ignoreCase = true) && matches) {
-                val genreObj = novel["genre"]
-                val genres: List<String> = when (genreObj) {
-                    is List<*> -> genreObj.filterIsInstance<String>()
-                    is JSONArray -> List(genreObj.length()) { i -> genreObj.optString(i) }
-                    is String -> genreObj.split(",", "·", ";").map { it.trim() }
-                    else -> emptyList()
-                }
+                val genres = novel["genre"].asStringList()
 
                 val matchGenre = genres.any { it.equals(genre, ignoreCase = true) }
                 if (!matchGenre) {
                     matches = false
                 }
 
-                 //Log.d("NovelSortFilter","Genre check: novel='${novel["name"]}' -> ${genres.joinToString()} vs $genre = $matchGenre")
+                //Log.d("NovelSortFilter","Genre check: novel='${novel["name"]}' -> ${genres.joinToString()} vs $genre = $matchGenre")
             }
 
             matches
@@ -406,13 +467,14 @@ open class MvlEmpyrAPI : MainAPI(){
 
         ensureFullNovelListLoaded()
 
-        val filteredItems = fullNovelList.filter { item ->
-            val queryLower = query.lowercase()
+        val queryLower = query.lowercase()
 
+        val filteredItems = fullNovelList.filter { item ->
             val name = (item["name"] as? String)?.lowercase() ?: ""
             val author = (item["author-name"] as? String)?.lowercase() ?: ""
-            val tags = (item["tags"] as? List<*>)?.joinToString(" ")?.lowercase() ?: ""
-            val genres = (item["genre"] as? List<*>)?.joinToString(" ")?.lowercase() ?: ""
+            // FIX: tags/genre are stored as JSONArray, so they were always empty before
+            val tags = item["tags"].asStringList().joinToString(" ").lowercase()
+            val genres = item["genre"].asStringList().joinToString(" ").lowercase()
             val synopsis = (item["synopsis-text"] as? String)?.lowercase() ?: ""
             val associatedNames = (item["associated-names"] as? String)?.lowercase() ?: ""
 
@@ -571,14 +633,13 @@ open class MvlEmpyrAPI : MainAPI(){
             .addHeader("Referer", "https://www.mvlempyr.io/")
             .build()
 
-        val response = OkHttpClient().newCall(request).execute()
-
-        val infoBody = response.body?.string()
-            ?: throw ErrorLoadingException("Empty book info")
-
-        if (!response.isSuccessful) {
-            throw ErrorLoadingException("Comments request failed: ${response.code}")
+        // FIX: cancellable request with a timeout (was a blocking execute() on a new client)
+        val (ok, code, infoBody) = mvlHttpClient.newCall(request).awaitMvlResponse().use { r ->
+            Triple(r.isSuccessful, r.code, withContext(Dispatchers.IO) { r.body?.string() })
         }
+
+        if (infoBody == null) throw ErrorLoadingException("Empty book info")
+        if (!ok) throw ErrorLoadingException("Comments request failed: $code")
 
         val reviewInfo = JSONObject(infoBody)
 
